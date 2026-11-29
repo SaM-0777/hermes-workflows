@@ -1987,7 +1987,7 @@ var WorkflowBrowser = memo(function WorkflowBrowser2({
       return;
     setCreatePending(true);
     try {
-      const workflow = await createWorkflow(ctx.files);
+      const workflow = await createWorkflow(ctx.rest);
       host.navigate(`/workflow-studio?workflowId=${encodeURIComponent(workflow.id)}`);
     } catch (error) {
       host.notify({

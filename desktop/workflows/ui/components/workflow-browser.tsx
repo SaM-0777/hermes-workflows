@@ -5,13 +5,12 @@ import { CatalogCard } from "./catalog-card";
 import { PanelEmpty } from "./panel-empty";
 import { SearchHeader } from "./search-header";
 import type { WorkflowDocument } from "../../lib/workflow-validation";
-import {
-  createWorkflow,
-  WorkflowLibraryContext,
-} from "../../lib/workflow-storage";
+import { createWorkflow, WorkflowRest } from "../../lib/workflow-storage";
 
 export interface WorkflowBrowserProps {
-  ctx: WorkflowLibraryContext;
+  ctx: {
+    rest: WorkflowRest;
+  };
   workflows: WorkflowDocument[];
   onOpen: (id: string) => void;
 }
@@ -37,7 +36,7 @@ export const WorkflowBrowser = memo(function WorkflowBrowser({
     setCreatePending(true);
 
     try {
-      const workflow = await createWorkflow(ctx.files);
+      const workflow = await createWorkflow(ctx.rest);
       host.navigate(
         `/workflow-studio?workflowId=${encodeURIComponent(workflow.id)}`,
       );
