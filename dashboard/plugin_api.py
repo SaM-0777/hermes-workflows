@@ -42,6 +42,7 @@ class RunRequest(BaseModel):
     node_id: str
     code: str = Field(min_length=1)
     inputs: dict[str, Any] = Field(default_factory=dict)
+    parameters: dict[str, Any] = Field(default_factory=dict)
 
 
 class SourceRequest(BaseModel):
@@ -423,6 +424,30 @@ def _execute_code_tool():
     return registry
 
 
+_NODE_DATA_KEYS = frozenset({"general", "io", "config", "execution"})
+
+
+def _resolve_parameters(received: dict[str, Any]) -> dict[str, Any]:
+    """Flat ``{name: value}`` for ``build_output``.
+
+    The studio posts the node's whole data document, whose values live in
+    ``config.parameters`` as ``{name, type, defaultValue}``; a caller may also
+    post the flat dict directly. A document with no config resolves to ``{}``,
+    which is what every run received before this route forwarded it.
+    """
+    config = received.get("config")
+    entries = config.get("parameters") if isinstance(config, dict) else None
+    if isinstance(entries, list):
+        return {
+            entry["name"]: entry.get("defaultValue")
+            for entry in entries
+            if isinstance(entry, dict) and isinstance(entry.get("name"), str)
+        }
+    if _NODE_DATA_KEYS.intersection(received):
+        return {}
+    return dict(received)
+
+
 def _run_node(
     code: str,
     inputs: dict[str, Any],
@@ -471,7 +496,7 @@ async def run(body: RunRequest):
     try:
         # execute_code is blocking (it drives a child process over a socket).
         result = await asyncio.to_thread(
-            _run_node, body.code, body.inputs, {}, {}
+            _run_node, body.code, body.inputs, _resolve_parameters(body.parameters), {}
         )
         return {"node_id": body.node_id, **result}
     except NodeTimeout as exc:
