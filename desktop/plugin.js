@@ -58474,7 +58474,18 @@ import { useMemo as useMemo53, useRef as useRef72, useState as useState41 } from
 // lib/file-refs.ts
 var EMPTY3 = [];
 var ACCEPT_EXTENSIONS = {
-  "image/*": ["png", "jpg", "jpeg", "gif", "webp", "bmp", "tif", "tiff", "svg", "avif"],
+  "image/*": [
+    "png",
+    "jpg",
+    "jpeg",
+    "gif",
+    "webp",
+    "bmp",
+    "tif",
+    "tiff",
+    "svg",
+    "avif"
+  ],
   "video/*": ["mp4", "mov", "m4v", "webm", "avi", "mkv", "mpeg", "mpg"],
   "audio/*": ["mp3", "wav", "m4a", "aac", "flac", "ogg", "opus", "aiff", "aif"]
 };
