@@ -3,12 +3,11 @@ import { FileUp, Loader2, Upload, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
   fileNameOf,
-  matchesAccept,
   mergeFileRefs,
   parseFileRefs,
-  pathForDroppedFile,
   pickMediaPaths,
   serializeFileRefs,
+  withArticle,
 } from "@/lib/file-refs";
 import { Button } from "../ui/button";
 
@@ -56,7 +55,9 @@ export function MediaField({
     setError(null);
     setPicking(true);
     try {
-      commit(await pickMediaPaths({ accept, noun, multiple }));
+      // One file per click: the field appends it, the user clicks again for
+      // the next one.
+      commit(await pickMediaPaths({ accept, noun }));
     } catch (pickError) {
       setError(
         pickError instanceof Error
@@ -66,37 +67,6 @@ export function MediaField({
     } finally {
       setPicking(false);
     }
-  }
-
-  function addDropped(files: File[]) {
-    if (!files.length) return;
-
-    const accepted = accept
-      ? files.filter((file) => matchesAccept(file, accept))
-      : files;
-
-    const paths: string[] = [];
-    const unresolved: string[] = [];
-    for (const file of accepted) {
-      const path = pathForDroppedFile(file);
-      if (path) paths.push(path);
-      else unresolved.push(file.name);
-    }
-
-    const skipped = files.length - accepted.length;
-    if (skipped > 0) {
-      setError(
-        `Skipped ${skipped} file${skipped === 1 ? "" : "s"} — this field accepts ${accept}.`,
-      );
-    } else if (unresolved.length) {
-      setError(
-        `No path for ${unresolved.join(", ")} — drop files from Finder into the app window.`,
-      );
-    } else {
-      setError(null);
-    }
-
-    commit(paths);
   }
 
   function remove(index: number) {
@@ -110,7 +80,13 @@ export function MediaField({
     event.preventDefault();
     dragDepth.current = 0;
     setDragging(false);
-    addDropped(Array.from(event.dataTransfer.files));
+    // Only a file drag opens the picker; a text selection dropped on the zone
+    // is not an attach request.
+    if (!event.dataTransfer.files.length) return;
+    // A dropped File carries no absolute path in the renderer, and the plugin
+    // SDK has no path-for-File call, so a drop opens the picker instead of
+    // reading the dropped bytes.
+    void pick();
   }
 
   return (
@@ -140,7 +116,7 @@ export function MediaField({
         <FileUp className="mx-auto mb-1.5 size-4 text-muted-foreground" />
 
         <p className="text-xs text-muted-foreground">
-          Drop {multiple ? `${noun}s` : `a ${noun}`} here, or
+          Drop {withArticle(noun)} here to open the picker, or
         </p>
 
         <Button
@@ -157,11 +133,12 @@ export function MediaField({
           ) : (
             <Upload className="size-3.5" />
           )}
-          Choose {multiple ? "files" : "file"}
+          {refs.length && multiple ? `Add another ${noun}` : `Choose ${withArticle(noun)}`}
         </Button>
 
         <p className="mt-2 text-[11px] text-muted-foreground">
-          Absolute paths are stored — the files stay where they are.
+          One file per pick. Absolute paths are stored — the files stay where
+          they are.
         </p>
       </div>
 

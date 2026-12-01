@@ -8,23 +8,31 @@
  * `AudioFiles`). Nothing is copied and nothing is uploaded: the paths are the
  * user's own files, straight from the OS.
  *
- * The renderer gets those paths from Hermes Desktop's preload bridge —
- * `selectPaths()` for the native picker, `getPathForFile()` for a dropped File.
+ * The renderer gets those paths from the plugin SDK's curated OS door,
+ * `ctx.os.pickOpenPath()`, installed by `register()` in `desktop/plugin.ts`.
+ * That route opens one file per dialog, so each pick adds one file.
  */
-import type { HermesDesktopFileBridge } from "@/lib/desktop";
+import { hostOs } from "@/lib/host";
 
 const EMPTY: string[] = [];
 
 /** Extensions the native dialog should offer for an `accept` value. */
 const ACCEPT_EXTENSIONS: Record<string, string[]> = {
-  "image/*": ["png", "jpg", "jpeg", "gif", "webp", "bmp", "tif", "tiff", "svg", "avif"],
+  "image/*": [
+    "png",
+    "jpg",
+    "jpeg",
+    "gif",
+    "webp",
+    "bmp",
+    "tif",
+    "tiff",
+    "svg",
+    "avif",
+  ],
   "video/*": ["mp4", "mov", "m4v", "webm", "avi", "mkv", "mpeg", "mpg"],
   "audio/*": ["mp3", "wav", "m4a", "aac", "flac", "ogg", "opus", "aiff", "aif"],
 };
-
-function bridge(): HermesDesktopFileBridge | undefined {
-  return typeof window === "undefined" ? undefined : window.hermesDesktop;
-}
 
 /** Read the stored value back as paths. Anything unparseable is one raw path. */
 export function parseFileRefs(value: string | undefined | null): string[] {
@@ -68,28 +76,6 @@ export function fileNameOf(ref: string): string {
   return normalized.slice(normalized.lastIndexOf("/") + 1) || ref;
 }
 
-/** Does this file satisfy an `accept` list (`image/*`, `.png`, `video/*`…)? */
-export function matchesAccept(file: File, accept?: string): boolean {
-  const rules = (accept ?? "")
-    .split(",")
-    .map((rule) => rule.trim().toLowerCase())
-    .filter(Boolean);
-  if (!rules.length) return true;
-
-  const type = file.type.toLowerCase();
-  const name = file.name.toLowerCase();
-
-  return rules.some((rule) => {
-    if (rule === "*" || rule === "*/*") return true;
-    if (rule.startsWith(".")) return name.endsWith(rule);
-    if (rule.endsWith("/*")) {
-      const family = rule.slice(0, rule.indexOf("/"));
-      return type.startsWith(`${family}/`);
-    }
-    return type === rule;
-  });
-}
-
 /** Native-dialog filters for an `accept` value, or undefined for any file. */
 export function filtersForAccept(
   accept?: string,
@@ -115,42 +101,33 @@ export function filtersForAccept(
   ];
 }
 
+export function withArticle(noun: string): string {
+  return `${/^[aeiou]/i.test(noun) ? "an" : "a"} ${noun}`;
+}
+
 /**
- * Open the OS file picker and return the absolute paths the user chose.
- * Cancelling resolves to `[]`.
+ * Open the OS file picker once and return the path the user chose.
+ *
+ * The SDK's `ctx.os.pickOpenPath()` returns one path per dialog
  */
 export async function pickMediaPaths({
   accept,
   noun,
-  multiple = true,
 }: {
   accept?: string;
   noun: string;
-  multiple?: boolean;
 }): Promise<string[]> {
-  const desktop = bridge();
-  if (!desktop?.selectPaths) {
+  const pickOpenPath = hostOs()?.pickOpenPath;
+  if (!pickOpenPath) {
     throw new Error(
-      "Reading file paths needs Hermes Desktop — open the studio in the app to attach media.",
+      "Choosing files needs Hermes Desktop — open the studio in the app to attach media.",
     );
   }
 
-  const picked = await desktop.selectPaths({
-    title: multiple ? `Choose ${noun}s` : `Choose a ${noun}`,
-    multiple,
+  const path = await pickOpenPath({
+    title: `Choose ${withArticle(noun)}`,
     filters: filtersForAccept(accept, noun),
   });
 
-  return picked.filter((path) => typeof path === "string" && path.length > 0);
-}
-
-/** Absolute path of a dropped file, or "" when the app cannot supply one. */
-export function pathForDroppedFile(file: File): string {
-  const desktop = bridge();
-  if (!desktop?.getPathForFile) return "";
-  try {
-    return desktop.getPathForFile(file) || "";
-  } catch {
-    return "";
-  }
+  return path ? [path] : [];
 }

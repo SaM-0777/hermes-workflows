@@ -19,11 +19,32 @@ export type HostRest = <T = unknown>(
   options?: HostRestOptions,
 ) => Promise<T>;
 
+export type HostPickOpenPathOptions = {
+  defaultPath?: string;
+  filters?: { extensions: string[]; name: string }[];
+  title?: string;
+};
+
+export type HostOs = {
+  pickOpenPath?: (options?: HostPickOpenPathOptions) => Promise<null | string>;
+};
+
 let rest: HostRest | null = null;
+let os: HostOs | null = null;
 let activeWorkflowId: string | null = null;
 
 export function setHostRest(next: HostRest | null): void {
   rest = next;
+}
+
+/** Install the OS door handed to `register()`; `null` clears it on unload. */
+export function setHostOs(next: HostOs | null): void {
+  os = next;
+}
+
+/** The OS door, or `null` outside Hermes Desktop. Read at call time. */
+export function hostOs(): HostOs | null {
+  return os;
 }
 
 /** Call the plugin's own backend through the ctx.rest installed at register(). */

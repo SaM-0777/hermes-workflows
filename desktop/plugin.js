@@ -1450,9 +1450,16 @@ import { jsx as jsx52 } from "react/jsx-runtime";
 
 // lib/host.ts
 var rest = null;
+var os = null;
 var activeWorkflowId = null;
 function setHostRest(next) {
   rest = next;
+}
+function setHostOs(next) {
+  os = next;
+}
+function hostOs() {
+  return os;
 }
 function hostRest(path, options) {
   if (!rest) {
@@ -58471,9 +58478,6 @@ var ACCEPT_EXTENSIONS = {
   "video/*": ["mp4", "mov", "m4v", "webm", "avi", "mkv", "mpeg", "mpg"],
   "audio/*": ["mp3", "wav", "m4a", "aac", "flac", "ogg", "opus", "aiff", "aif"]
 };
-function bridge() {
-  return typeof window === "undefined" ? undefined : window.hermesDesktop;
-}
 function parseFileRefs(value2) {
   const text = (value2 ?? "").trim();
   if (!text)
@@ -58499,24 +58503,6 @@ function fileNameOf(ref) {
   const normalized = ref.replace(/\\/g, "/").replace(/\/+$/, "");
   return normalized.slice(normalized.lastIndexOf("/") + 1) || ref;
 }
-function matchesAccept(file2, accept) {
-  const rules = (accept ?? "").split(",").map((rule) => rule.trim().toLowerCase()).filter(Boolean);
-  if (!rules.length)
-    return true;
-  const type = file2.type.toLowerCase();
-  const name = file2.name.toLowerCase();
-  return rules.some((rule) => {
-    if (rule === "*" || rule === "*/*")
-      return true;
-    if (rule.startsWith("."))
-      return name.endsWith(rule);
-    if (rule.endsWith("/*")) {
-      const family = rule.slice(0, rule.indexOf("/"));
-      return type.startsWith(`${family}/`);
-    }
-    return type === rule;
-  });
-}
 function filtersForAccept(accept, noun = "file") {
   const rules = (accept ?? "").split(",").map((rule) => rule.trim().toLowerCase()).filter(Boolean);
   if (!rules.length)
@@ -58535,31 +58521,22 @@ function filtersForAccept(accept, noun = "file") {
     { name: noun.charAt(0).toUpperCase() + noun.slice(1), extensions: unique }
   ];
 }
+function withArticle(noun) {
+  return `${/^[aeiou]/i.test(noun) ? "an" : "a"} ${noun}`;
+}
 async function pickMediaPaths({
   accept,
-  noun,
-  multiple = true
+  noun
 }) {
-  const desktop = bridge();
-  if (!desktop?.selectPaths) {
-    throw new Error("Reading file paths needs Hermes Desktop — open the studio in the app to attach media.");
+  const pickOpenPath = hostOs()?.pickOpenPath;
+  if (!pickOpenPath) {
+    throw new Error("Choosing files needs Hermes Desktop — open the studio in the app to attach media.");
   }
-  const picked = await desktop.selectPaths({
-    title: multiple ? `Choose ${noun}s` : `Choose a ${noun}`,
-    multiple,
+  const path = await pickOpenPath({
+    title: `Choose ${withArticle(noun)}`,
     filters: filtersForAccept(accept, noun)
   });
-  return picked.filter((path) => typeof path === "string" && path.length > 0);
-}
-function pathForDroppedFile(file2) {
-  const desktop = bridge();
-  if (!desktop?.getPathForFile)
-    return "";
-  try {
-    return desktop.getPathForFile(file2) || "";
-  } catch {
-    return "";
-  }
+  return path ? [path] : [];
 }
 
 // components/node-fields/media-field.tsx
@@ -58585,35 +58562,12 @@ function MediaField({
     setError(null);
     setPicking(true);
     try {
-      commit(await pickMediaPaths({ accept, noun, multiple }));
+      commit(await pickMediaPaths({ accept, noun }));
     } catch (pickError) {
       setError(pickError instanceof Error ? pickError.message : "Could not open the file picker.");
     } finally {
       setPicking(false);
     }
-  }
-  function addDropped(files) {
-    if (!files.length)
-      return;
-    const accepted = accept ? files.filter((file2) => matchesAccept(file2, accept)) : files;
-    const paths = [];
-    const unresolved = [];
-    for (const file2 of accepted) {
-      const path = pathForDroppedFile(file2);
-      if (path)
-        paths.push(path);
-      else
-        unresolved.push(file2.name);
-    }
-    const skipped = files.length - accepted.length;
-    if (skipped > 0) {
-      setError(`Skipped ${skipped} file${skipped === 1 ? "" : "s"} — this field accepts ${accept}.`);
-    } else if (unresolved.length) {
-      setError(`No path for ${unresolved.join(", ")} — drop files from Finder into the app window.`);
-    } else {
-      setError(null);
-    }
-    commit(paths);
   }
   function remove2(index5) {
     onChange(serializeFileRefs(refs.filter((_, position) => position !== index5)));
@@ -58623,7 +58577,9 @@ function MediaField({
     event.preventDefault();
     dragDepth.current = 0;
     setDragging(false);
-    addDropped(Array.from(event.dataTransfer.files));
+    if (!event.dataTransfer.files.length)
+      return;
+    pick2();
   }
   return /* @__PURE__ */ jsxs16("div", {
     className: "space-y-2",
@@ -58653,8 +58609,8 @@ function MediaField({
             className: "text-xs text-muted-foreground",
             children: [
               "Drop ",
-              multiple ? `${noun}s` : `a ${noun}`,
-              " here, or"
+              withArticle(noun),
+              " here to open the picker, or"
             ]
           }),
           /* @__PURE__ */ jsxs16(Button8, {
@@ -58671,13 +58627,12 @@ function MediaField({
               }) : /* @__PURE__ */ jsx26(Upload, {
                 className: "size-3.5"
               }),
-              "Choose ",
-              multiple ? "files" : "file"
+              refs.length && multiple ? `Add another ${noun}` : `Choose ${withArticle(noun)}`
             ]
           }),
           /* @__PURE__ */ jsx26("p", {
             className: "mt-2 text-[11px] text-muted-foreground",
-            children: "Absolute paths are stored — the files stay where they are."
+            children: "One file per pick. Absolute paths are stored — the files stay where they are."
           })
         ]
       }),
@@ -115925,7 +115880,11 @@ var plugin_default = {
   name: "Workflow Studio",
   register(ctx) {
     setHostRest(ctx.rest);
-    ctx.onDispose(() => setHostRest(null));
+    setHostOs(ctx.os ?? null);
+    ctx.onDispose(() => {
+      setHostRest(null);
+      setHostOs(null);
+    });
     ctx.registerMany([
       {
         id: "workflows-page",

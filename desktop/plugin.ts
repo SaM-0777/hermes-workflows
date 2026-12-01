@@ -1,6 +1,6 @@
 import { ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
 import { jsx } from "react/jsx-runtime";
-import { setHostRest } from "../lib/host";
+import { setHostOs, setHostRest, type HostOs } from "../lib/host";
 import { StudioScope } from "../components/studio-scope";
 import { WorkflowLibraryPage } from "./workflows/ui/workflow-library";
 import { WorkflowStudioPage } from "./workflows/ui/workflow-studio";
@@ -13,6 +13,8 @@ interface PluginContext {
       body?: Record<string, unknown>;
     },
   ) => Promise<T>;
+  /** The SDK's curated OS door; absent on hosts older than the desktop SDK. */
+  os?: HostOs;
   registerMany: (contributions: unknown[]) => () => void;
   onDispose: (fn: () => void) => void;
 }
@@ -23,9 +25,14 @@ export default {
 
   register(ctx: PluginContext) {
     // The studio renders in the app's own React tree, so it calls the plugin's
-    // backend through this ctx instead of a frame message channel.
+    // backend through this ctx instead of a frame message channel, and reaches
+    // the OS through ctx.os instead of the desktop preload bridge.
     setHostRest(ctx.rest);
-    ctx.onDispose(() => setHostRest(null));
+    setHostOs(ctx.os ?? null);
+    ctx.onDispose(() => {
+      setHostRest(null);
+      setHostOs(null);
+    });
 
     ctx.registerMany([
       {
